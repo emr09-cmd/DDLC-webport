@@ -6,7 +6,31 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Doki Doki Literature Club!</title>
-    <script src="jszip.min.js"></script>
+    <script>
+/* Password gate (client-side, convenience only). Change it: sha256("ddlc-emr09" + password) -> GATE_HASH */
+(function () {
+  var GATE_HASH = "b8bc32e8cecf25295e3bdcce7fd9bd2571b782105becf8fedcc3c7e139ca6b6e", SALT = "ddlc-emr09";
+  function sha(s) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)).then(function (b) { return Array.from(new Uint8Array(b)).map(function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }); }
+  var ok = false; try { ok = localStorage.getItem("ddlc_gate") === GATE_HASH; } catch (e) {}
+  var waiters = [];
+  window.ddlcUnlocked = function () { return ok ? Promise.resolve() : new Promise(function (r) { waiters.push(r); }); };
+  if (ok) return;
+  document.addEventListener("DOMContentLoaded", function () {
+    var d = document.createElement("div");
+    d.id = "gateBox"; d.style.cssText = "position:fixed;inset:0;z-index:100000;background:#000;color:#fff;font:16px sans-serif;display:flex;align-items:center;justify-content:center;text-align:center";
+    d.innerHTML = '<form id="gateForm"><p>Password</p><input id="gatePw" type="password" autofocus style="padding:8px"> <button>Enter</button><p id="gateMsg" style="color:#f88;height:1em"></p></form>';
+    document.body.appendChild(d);
+    document.getElementById("gateForm").onsubmit = function (e) {
+      e.preventDefault();
+      sha(SALT + document.getElementById("gatePw").value).then(function (x) {
+        if (x === GATE_HASH) { ok = true; try { localStorage.setItem("ddlc_gate", x); } catch (e) {} d.remove(); waiters.forEach(function (r) { r(); }); }
+        else document.getElementById("gateMsg").textContent = "Wrong password";
+      });
+    };
+  });
+})();
+</script>
+<script src="jszip.min.js"></script>
 <script>
 /* Bring-your-own-copy loader. This site does NOT contain Doki Doki Literature Club's game data.
    The visitor picks their own copy (ddlc-win.zip, free from https://ddlc.moe); the page builds game.zip
@@ -92,7 +116,7 @@
         real.onload = function (e) { self.status = real.status; self.readyState = 4; self.response = real.response; try { self.responseText = real.responseText; } catch (x) {} if (self.onload) self.onload(e); };
         return real.send(body);
       }
-      idbGet().then(function (cached) {
+      window.ddlcUnlocked().then(function () { return idbGet(); }).then(function (cached) {
         if (cached && cached.byteLength) return finish(cached.buffer ? cached.buffer.slice(cached.byteOffset, cached.byteOffset + cached.byteLength) : cached);
         ask().then(function (u8) {
           idbPut(u8).then(function () { finish(u8.buffer); });
