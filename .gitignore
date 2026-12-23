@@ -1,7 +1,0 @@
-# DDLC game assets are copyrighted (Team Salvato) - never commit them
-web/game.zip
-ddlc_src/
-project/game/*.rpa
-project/game/images/
-project/game/audio/
-project/characters/
