@@ -6,57 +6,102 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Doki Doki Literature Club!</title>
-    <script>
-/* Split-game loader: game.zip is stored as game.zip.part000, .part001, ... (each under GitHub's 100 MB limit).
-   This shim makes Ren'Py's request for "game.zip" fetch all parts and join them in the browser at launch. */
+    <script src="jszip.min.js"></script>
+<script>
+/* Bring-your-own-copy loader. This site does NOT contain Doki Doki Literature Club's game data.
+   The visitor picks their own copy (ddlc-win.zip, free from https://ddlc.moe); the page builds game.zip
+   in the browser from the Ren'Py web engine files (patch.zip) + the 8 data files of that copy, and caches it in
+   this browser's IndexedDB. Nothing is uploaded anywhere. */
 (function () {
   var RealXHR = window.XMLHttpRequest;
-  var manifestP = null;
-  function manifest() {
-    if (!manifestP) manifestP = fetch("game.parts.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return null; });
-    return manifestP;
+  var NEEDED = {
+    "characters/monika.chr": 137604, "characters/natsuki.chr": 44793, "characters/sayori.chr": 59621, "characters/yuri.chr": 30340,
+    "game/audio.rpa": 65683283, "game/fonts.rpa": 1831581, "game/images.rpa": 137750644, "game/scripts.rpa": 2708885
+  };
+  var DB = "ddlc-byo", STORE = "files", KEY = "game.zip.v1";
+  function idb() { return new Promise(function (ok, no) { var r = indexedDB.open(DB, 1); r.onupgradeneeded = function () { r.result.createObjectStore(STORE); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; }); }
+  function idbGet() { return idb().then(function (d) { return new Promise(function (ok) { var q = d.transaction(STORE).objectStore(STORE).get(KEY); q.onsuccess = function () { ok(q.result || null); }; q.onerror = function () { ok(null); }; }); }).catch(function () { return null; }); }
+  function idbPut(v) { return idb().then(function (d) { return new Promise(function (ok) { var t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).put(v, KEY); t.oncomplete = function () { ok(true); }; t.onerror = function () { ok(false); }; }); }).catch(function () { return false; }); }
+
+  function ui(html) {
+    var e = document.getElementById("byoBox");
+    if (!e) {
+      e = document.createElement("div"); e.id = "byoBox";
+      e.style.cssText = "position:fixed;inset:0;z-index:99999;background:#000c;color:#fff;font:16px/1.5 sans-serif;display:flex;align-items:center;justify-content:center;text-align:center";
+      document.body.appendChild(e);
+    }
+    e.innerHTML = '<div style="max-width:520px;padding:24px;background:#222;border:1px solid #666;border-radius:10px">' + html + '</div>';
+    return e;
   }
-  function PartsXHR() {
-    var real = new RealXHR(), self = this, url = "", async_ = true;
+  function done() { var e = document.getElementById("byoBox"); if (e) e.remove(); }
+
+  function build(file) {
+    ui("Reading your DDLC zip…");
+    return JSZip.loadAsync(file).then(function (user) {
+      var found = {}, names = Object.keys(user.files);
+      Object.keys(NEEDED).forEach(function (k) {
+        var hit = names.filter(function (n) { return n === k || n.slice(-k.length - 1) === "/" + k; })[0];
+        if (hit) found[k] = user.files[hit];
+      });
+      var miss = Object.keys(NEEDED).filter(function (k) { return !found[k]; });
+      if (miss.length) throw new Error("This doesn't look like the DDLC PC download (missing: " + miss.join(", ") + ").");
+      return fetch("patch.zip").then(function (r) { if (!r.ok) throw new Error("patch.zip missing on the server"); return r.arrayBuffer(); })
+        .then(function (b) { return JSZip.loadAsync(b); }).then(function (patch) {
+          var out = new JSZip(), jobs = [], n = 0, total = 0;
+          Object.keys(patch.files).forEach(function (p) { var f = patch.files[p]; if (!f.dir) jobs.push(f.async("uint8array").then(function (d) { out.file(p, d, { compression: "STORE" }); })); });
+          Object.keys(found).forEach(function (k) {
+            jobs.push(found[k].async("uint8array").then(function (d) {
+              if (d.length !== NEEDED[k]) throw new Error(k + " has an unexpected size (" + d.length + "). Use the original DDLC 1.1.1 PC download.");
+              out.file(k, d, { compression: "STORE" }); n++; ui("Preparing… " + n + "/8 game files");
+            }));
+          });
+          return Promise.all(jobs).then(function () { ui("Packing game…"); return out.generateAsync({ type: "uint8array", compression: "STORE" }); });
+        });
+    });
+  }
+
+  function ask() {
+    return new Promise(function (resolve) {
+      (function show(msg) {
+        var e = ui('<h3 style="margin:0 0 8px">Doki Doki Literature Club – web port</h3>' +
+          '<p>This site does not include the game. Select <b>your own copy</b> of the free PC download (<code>ddlc-win.zip</code> from <a style="color:#8cf" href="https://ddlc.moe" target="_blank" rel="noopener">ddlc.moe</a>). ' +
+          'It is processed only in your browser and stored only on this device.</p>' +
+          (msg ? '<p style="color:#f88">' + msg + '</p>' : '') +
+          '<input id="byoPick" type="file" accept=".zip,application/zip">');
+        e.querySelector("#byoPick").onchange = function (ev) {
+          var f = ev.target.files[0]; if (!f) return;
+          build(f).then(resolve).catch(function (err) { show(String(err.message || err)); });
+        };
+      })("");
+    });
+  }
+
+  function BYO() {
+    var real = new RealXHR(), self = this, url = "";
     this.readyState = 0; this.status = 0; this.response = null; this.responseType = "";
-    this.open = function (m, u, a) { url = u; async_ = a !== false; real.open.apply(real, arguments); };
+    this.open = function (m, u, a) { url = u; real.open.apply(real, arguments); };
     this.setRequestHeader = function () { real.setRequestHeader.apply(real, arguments); };
-    this.overrideMimeType = function () {};
-    this.abort = function () { real.abort(); };
+    this.overrideMimeType = function () {}; this.abort = function () { real.abort(); };
     this.getResponseHeader = function () { return null; };
+    function finish(buf) { self.status = 200; self.readyState = 4; self.response = buf; done(); if (self.onload) self.onload({}); }
     this.send = function (body) {
-      if (!/(^|\/)game\.zip$/.test(url.split("?")[0]) || !async_) { return this._realSend(body); }
-      manifest().then(function (m) {
-        if (!m) { return self._realSend(body); }   /* single-file build: behave normally */
-        var total = m.total, loaded = 0, bufs = [];
-        (function next(i) {
-          if (i >= m.parts.length) {
-            var out = new Uint8Array(total), off = 0;
-            bufs.forEach(function (b) { out.set(new Uint8Array(b), off); off += b.byteLength; });
-            self.status = 200; self.readyState = 4; self.response = out.buffer;
-            if (self.onload) self.onload({});
-            return;
-          }
-          var x = new RealXHR(); x.open("GET", m.parts[i].name, true); x.responseType = "arraybuffer";
-          x.onprogress = function (e) { if (self.onprogress) self.onprogress({ loaded: loaded + e.loaded, total: total }); };
-          x.onerror = function (e) { if (self.onerror) self.onerror(e); };
-          x.onload = function () {
-            if (x.status !== 200) { if (self.onerror) self.onerror({}); return; }
-            loaded += x.response.byteLength; bufs.push(x.response); next(i + 1);
-          };
-          x.send();
-        })(0);
+      if (!/(^|\/)game\.zip$/.test(url.split("?")[0])) {
+        real.responseType = self.responseType;
+        real.onprogress = function (e) { if (self.onprogress) self.onprogress(e); };
+        real.onerror = function (e) { if (self.onerror) self.onerror(e); };
+        real.onload = function (e) { self.status = real.status; self.readyState = 4; self.response = real.response; try { self.responseText = real.responseText; } catch (x) {} if (self.onload) self.onload(e); };
+        return real.send(body);
+      }
+      idbGet().then(function (cached) {
+        if (cached && cached.byteLength) return finish(cached.buffer ? cached.buffer.slice(cached.byteOffset, cached.byteOffset + cached.byteLength) : cached);
+        ask().then(function (u8) {
+          idbPut(u8).then(function () { finish(u8.buffer); });
+        });
       });
     };
-    this._realSend = function (body) {
-      real.responseType = self.responseType;
-      real.onprogress = function (e) { if (self.onprogress) self.onprogress(e); };
-      real.onerror = function (e) { if (self.onerror) self.onerror(e); };
-      real.onload = function (e) { self.status = real.status; self.readyState = 4; self.response = real.response; try { self.responseText = real.responseText; } catch (e) {} if (self.onload) self.onload(e); };
-      real.send(body);
-    };
   }
-  window.XMLHttpRequest = PartsXHR;
+  window.ddlcForgetCopy = function () { return idb().then(function (d) { d.transaction(STORE, "readwrite").objectStore(STORE).delete(KEY); }); };
+  window.XMLHttpRequest = BYO;
 })();
 </script>
 <script>
