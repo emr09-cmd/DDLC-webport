@@ -1,0 +1,104 @@
+<style>
+#ddlcBtn{position:fixed;right:8px;bottom:8px;z-index:1000;font:13px sans-serif;padding:7px 11px;border:1px solid #888;border-radius:6px;background:#222;color:#eee;opacity:.55;cursor:pointer}
+#ddlcBtn:hover{opacity:1}
+#ddlcPanel,#ddlcClosed{position:fixed;inset:0;z-index:1001;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.8);color:#eee;font:15px sans-serif}
+#ddlcClosed{background:#000;cursor:pointer}
+#ddlcBox{background:#1e1e1e;border:1px solid #555;border-radius:8px;padding:16px;width:min(560px,92vw);max-height:86vh;overflow:auto}
+#ddlcBox button{margin-left:6px;padding:4px 10px;cursor:pointer}
+.ddlcRow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #333;word-break:break-all}
+#ddlcView{white-space:pre-wrap;word-break:break-all;margin-top:10px}
+#ddlcView img{max-width:100%}
+</style>
+<button id="ddlcBtn" type="button">&#128193; Game folder</button>
+<div id="ddlcPanel"><div id="ddlcBox">
+  <div class="ddlcRow"><b>DDLC game folder (inside this browser only)</b><button type="button" id="ddlcX">Close</button></div>
+  <div id="ddlcList"></div><div id="ddlcView"></div>
+  <p><button type="button" id="ddlcReset">Reinstall (erases all saves and progress)</button></p>
+</div></div>
+<div id="ddlcClosed">The game has closed. Click or press a key to open it again.</div>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var syncing=false;
+  window.ddlcSync=function(done){
+    if(syncing){ if(done) setTimeout(function(){window.ddlcSync(done)},100); return; }
+    syncing=true;
+    try{ FS.syncfs(false,function(){syncing=false; if(done) done();}); }
+    catch(e){ syncing=false; if(done) done(); }
+  };
+  window.ddlcClosed=function(){
+    var c=$('ddlcClosed'); c.style.display='flex';
+    setTimeout(function(){
+      var go=function(){ window.ddlcSync(function(){location.reload()}) };
+      c.onclick=go; window.addEventListener('keydown',go,true);
+    },800);
+  };
+  function names(){
+    var out=[];
+    try{ FS.readdir('/characters').forEach(function(n){ if(n[0]!=='.') out.push('characters/'+n) }) }catch(e){}
+    try{ FS.readdir('/').forEach(function(n){ if((/\.(txt|png)$/.test(n)&&n!=='log.txt'&&n!=='progressive_download.txt')||n==='have a nice weekend!') out.push(n) }) }catch(e){}
+    return out;
+  }
+  function open_(path){
+    var v=$('ddlcView'); v.textContent='';
+    var data=FS.readFile('/'+path);
+    if(data[0]===137&&data[1]===80){
+      var img=new Image(); img.src=URL.createObjectURL(new Blob([data],{type:'image/png'})); v.appendChild(img);
+    } else v.textContent=new TextDecoder().decode(data);
+  }
+  function btn(label,fn){ var b=document.createElement('button'); b.type='button'; b.textContent=label; b.onclick=fn; return b; }
+  function draw(){
+    var list=$('ddlcList'); list.textContent=''; $('ddlcView').textContent='';
+    var all=names();
+    if(!all.length) list.textContent='The folder is empty (or the game is still loading).';
+    all.forEach(function(path){
+      var row=document.createElement('div'); row.className='ddlcRow';
+      var s=document.createElement('span'); s.textContent=path; row.appendChild(s);
+      var act=document.createElement('span');
+      act.appendChild(btn('Open',function(){open_(path)}));
+      act.appendChild(btn('Delete',function(){
+        if(!confirm('Delete '+path+'? The game will notice, as it would on a computer.')) return;
+        FS.unlink('/'+path); window.ddlcSync(); draw();
+      }));
+      row.appendChild(act); list.appendChild(row);
+    });
+  }
+  $('ddlcBtn').onclick=function(){ $('ddlcPanel').style.display='flex'; draw(); };
+  $('ddlcX').onclick=function(){ $('ddlcPanel').style.display='none'; };
+  ['keydown','keyup','keypress','mousedown','mouseup','click','wheel','touchstart','touchend'].forEach(function(t){
+    $('ddlcPanel').addEventListener(t,function(e){e.stopPropagation()});
+  });
+  $('ddlcReset').onclick=function(){
+    if(!confirm('Erase every save and restore the original game folder?')) return;
+    var wipe=function(dir){ FS.readdir(dir).forEach(function(n){
+      if(n==='.'||n==='..') return; var p=dir+'/'+n;
+      if(FS.isDir(FS.lstat(p).mode)){ wipe(p); FS.rmdir(p) } else FS.unlink(p);
+    })};
+    wipe('/home/web_user/.renpy'); window.ddlcSync(function(){location.reload()});
+  };
+
+  var fpsOn=false, fpsEl=null, last=0, frames=0, acc=0, hidPause=false;
+  function fpsTick(t){
+    if(!fpsOn) return;
+    if(last){ var dt=t-last; frames++; acc+=dt; if(acc>=500){ var f=Math.round(frames*1000/acc), ms=(acc/frames).toFixed(1);
+      var mem=(performance.memory? ' | '+Math.round(performance.memory.usedJSHeapSize/1048576)+' MB':'');
+      fpsEl.textContent='FPS '+f+' | '+ms+' ms'+mem; frames=0; acc=0; } }
+    last=t; requestAnimationFrame(fpsTick);
+  }
+  window.ddlcFps=function(on){
+    if(!fpsEl){ fpsEl=document.createElement('div'); fpsEl.id='ddlcFps';
+      fpsEl.style.cssText='position:fixed;top:6px;right:8px;z-index:1002;font:13px monospace;padding:3px 7px;background:rgba(0,0,0,.65);color:#7CFC00;border-radius:4px;pointer-events:none;display:none';
+      document.body.appendChild(fpsEl); }
+    if(on===fpsOn) return;
+    fpsOn=on; fpsEl.style.display=on?'block':'none'; last=0; frames=0; acc=0;
+    if(on) requestAnimationFrame(fpsTick);
+  };
+  window.ddlcHiddenPause=function(on){ hidPause=on; };
+  document.addEventListener('visibilitychange',function(){
+    try{ var c=window.renpyAudio&&renpyAudio.context; if(!c) return;
+      if(document.hidden&&hidPause) c.suspend(); else if(!document.hidden) c.resume(); }catch(e){}
+  });
+  setInterval(function(){window.ddlcSync()},5000);
+  document.addEventListener('visibilitychange',function(){window.ddlcSync()});
+})();
+</script>
