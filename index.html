@@ -772,6 +772,11 @@
   <style>
 #ddlcBtn{position:fixed;right:8px;bottom:8px;z-index:1000;font:13px sans-serif;padding:7px 11px;border:1px solid #888;border-radius:6px;background:#222;color:#eee;opacity:.55;cursor:pointer}
 #ddlcBtn:hover{opacity:1}
+#ddlcSave{position:fixed;right:8px;bottom:44px;z-index:1000;display:flex;gap:6px}
+#ddlcSave button{font:13px sans-serif;padding:7px 11px;border:1px solid #888;border-radius:6px;background:#222;color:#eee;opacity:.55;cursor:pointer}
+#ddlcSave button:hover{opacity:1}
+#ddlcToast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:1002;background:#222;color:#fff;border:1px solid #888;border-radius:6px;padding:8px 14px;font:14px sans-serif;display:none}
+
 #ddlcPanel,#ddlcClosed{position:fixed;inset:0;z-index:1001;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.8);color:#eee;font:15px sans-serif}
 #ddlcClosed{background:#000;cursor:pointer}
 #ddlcBox{background:#1e1e1e;border:1px solid #555;border-radius:8px;padding:16px;width:min(560px,92vw);max-height:86vh;overflow:auto}
@@ -781,6 +786,54 @@
 #ddlcView img{max-width:100%}
 </style>
 <button id="ddlcBtn" type="button">&#128193; Game folder</button>
+<div id="ddlcSave"><button id="ddlcExp" type="button">&#11015; Export saves</button><button id="ddlcImp" type="button">&#11014; Import saves</button></div>
+<input id="ddlcImpFile" type="file" accept=".zip,application/zip" style="display:none">
+<div id="ddlcToast"></div>
+<script src="jszip.min.js"></script>
+<script>
+(function(){
+  var ROOT='/home/web_user/.renpy';
+  function $(i){return document.getElementById(i)}
+  function toast(m,ms){var t=$('ddlcToast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);if(ms!==0)toast.t=setTimeout(function(){t.style.display='none'},ms||4000)}
+  function walk(d,out){FS.readdir(d).forEach(function(n){if(n==='.'||n==='..')return;var p=d+'/'+n,st=FS.stat(p);if(FS.isDir(st.mode))walk(p,out);else out.push(p)});return out}
+  function mkdirs(p){var parts=p.split('/').filter(Boolean),cur='';parts.forEach(function(x){cur+='/'+x;try{FS.mkdir(cur)}catch(e){}})}
+  function pad(n){return ('0'+n).slice(-2)}
+  $('ddlcExp').onclick=function(){
+    try{
+      if(window.ddlcSync){try{window.ddlcSync()}catch(e){}}
+      var zip=new JSZip(),files=walk(ROOT,[]);
+      files.forEach(function(p){zip.file(p.slice(ROOT.length+1),FS.readFile(p),{compression:'STORE'})});
+      zip.file('ddlc-saves.txt','DDLC web port save export\nFiles: '+files.length+'\n');
+      zip.generateAsync({type:'blob'}).then(function(b){
+        var d=new Date(),a=document.createElement('a');
+        a.href=URL.createObjectURL(b);a.download='ddlc-saves-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+'.zip';
+        document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},5000);
+        toast('Exported '+files.length+' save files');
+      });
+    }catch(e){toast('Export failed: '+e.message,8000)}
+  };
+  $('ddlcImp').onclick=function(){$('ddlcImpFile').click()};
+  $('ddlcImpFile').onchange=function(ev){
+    var f=ev.target.files[0];ev.target.value='';if(!f)return;
+    JSZip.loadAsync(f).then(function(zip){
+      var names=Object.keys(zip.files).filter(function(n){return !zip.files[n].dir&&n!=='ddlc-saves.txt'});
+      if(!names.length||!names.some(function(n){return /(^|\/)persistent$|\.save$/.test(n)||/^ddlc_folder\//.test(n)}))throw new Error('This is not a DDLC save export.');
+      if(!confirm('Import '+names.length+' files? This replaces your current saves and progress and reloads the game.'))return;
+      toast('Importing...',0);
+      return Promise.all(names.map(function(n){
+        if(n.indexOf('..')>=0||n.charAt(0)==='/')throw new Error('Bad path in zip: '+n);
+        return zip.files[n].async('uint8array').then(function(d){var p=ROOT+'/'+n;mkdirs(p.slice(0,p.lastIndexOf('/')));FS.writeFile(p,d)});
+      })).then(function(){
+        FS.syncfs(false,function(err){
+          if(err){toast('Import failed: '+err.message,8000);return}
+          toast('Imported. Reloading...',0);setTimeout(function(){location.reload()},800);
+        });
+      });
+    }).catch(function(e){toast('Import failed: '+e.message,8000)});
+  };
+})();
+</script>
+
 <div id="ddlcPanel"><div id="ddlcBox">
   <div class="ddlcRow"><b>DDLC game folder (inside this browser only)</b><button type="button" id="ddlcX">Close</button></div>
   <div id="ddlcList"></div><div id="ddlcView"></div>
