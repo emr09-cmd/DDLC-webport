@@ -786,7 +786,6 @@
 #ddlcView img{max-width:100%}
 </style>
 <button id="ddlcBtn" type="button">&#128193; Game folder</button>
-<div id="ddlcSave"><button id="ddlcExp" type="button">&#11015; Export saves</button><button id="ddlcImp" type="button">&#11014; Import saves</button></div>
 <input id="ddlcImpFile" type="file" accept=".zip,application/zip" style="display:none">
 <div id="ddlcToast"></div>
 <script src="jszip.min.js"></script>
@@ -798,6 +797,7 @@
   function walk(d,out){FS.readdir(d).forEach(function(n){if(n==='.'||n==='..')return;var p=d+'/'+n,st=FS.stat(p);if(FS.isDir(st.mode))walk(p,out);else out.push(p)});return out}
   function mkdirs(p){var parts=p.split('/').filter(Boolean),cur='';parts.forEach(function(x){cur+='/'+x;try{FS.mkdir(cur)}catch(e){}})}
   function pad(n){return ('0'+n).slice(-2)}
+  function init(){
   $('ddlcExp').onclick=function(){
     try{
       if(window.ddlcSync){try{window.ddlcSync()}catch(e){}}
@@ -831,12 +831,15 @@
       });
     }).catch(function(e){toast('Import failed: '+e.message,8000)});
   };
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
 
 <div id="ddlcPanel"><div id="ddlcBox">
   <div class="ddlcRow"><b>DDLC game folder (inside this browser only)</b><button type="button" id="ddlcX">Close</button></div>
   <div id="ddlcList"></div><div id="ddlcView"></div>
+  <p><button type="button" id="ddlcExp">&#11015; Export saves</button> <button type="button" id="ddlcImp">&#11014; Import saves</button></p>
   <p><button type="button" id="ddlcReset">Reinstall (erases all saves and progress)</button></p>
 </div></div>
 <div id="ddlcClosed">The game has closed. Click or press a key to open it again.</div>
