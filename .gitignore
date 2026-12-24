@@ -1,5 +1,1 @@
-data/game.zip
-data/game.zip.tmp
-data/.secret
-password.txt
-node_modules/
+.DS_Store

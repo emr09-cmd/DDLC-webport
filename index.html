@@ -7,6 +7,59 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Doki Doki Literature Club!</title>
     <script>
+/* Split-game loader: game.zip is stored as game.zip.part000, .part001, ... (each under GitHub's 100 MB limit).
+   This shim makes Ren'Py's request for "game.zip" fetch all parts and join them in the browser at launch. */
+(function () {
+  var RealXHR = window.XMLHttpRequest;
+  var manifestP = null;
+  function manifest() {
+    if (!manifestP) manifestP = fetch("game.parts.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return null; });
+    return manifestP;
+  }
+  function PartsXHR() {
+    var real = new RealXHR(), self = this, url = "", async_ = true;
+    this.readyState = 0; this.status = 0; this.response = null; this.responseType = "";
+    this.open = function (m, u, a) { url = u; async_ = a !== false; real.open.apply(real, arguments); };
+    this.setRequestHeader = function () { real.setRequestHeader.apply(real, arguments); };
+    this.overrideMimeType = function () {};
+    this.abort = function () { real.abort(); };
+    this.getResponseHeader = function () { return null; };
+    this.send = function (body) {
+      if (!/(^|\/)game\.zip$/.test(url.split("?")[0]) || !async_) { return this._realSend(body); }
+      manifest().then(function (m) {
+        if (!m) { return self._realSend(body); }   /* single-file build: behave normally */
+        var total = m.total, loaded = 0, bufs = [];
+        (function next(i) {
+          if (i >= m.parts.length) {
+            var out = new Uint8Array(total), off = 0;
+            bufs.forEach(function (b) { out.set(new Uint8Array(b), off); off += b.byteLength; });
+            self.status = 200; self.readyState = 4; self.response = out.buffer;
+            if (self.onload) self.onload({});
+            return;
+          }
+          var x = new RealXHR(); x.open("GET", m.parts[i].name, true); x.responseType = "arraybuffer";
+          x.onprogress = function (e) { if (self.onprogress) self.onprogress({ loaded: loaded + e.loaded, total: total }); };
+          x.onerror = function (e) { if (self.onerror) self.onerror(e); };
+          x.onload = function () {
+            if (x.status !== 200) { if (self.onerror) self.onerror({}); return; }
+            loaded += x.response.byteLength; bufs.push(x.response); next(i + 1);
+          };
+          x.send();
+        })(0);
+      });
+    };
+    this._realSend = function (body) {
+      real.responseType = self.responseType;
+      real.onprogress = function (e) { if (self.onprogress) self.onprogress(e); };
+      real.onerror = function (e) { if (self.onerror) self.onerror(e); };
+      real.onload = function (e) { self.status = real.status; self.readyState = 4; self.response = real.response; try { self.responseText = real.responseText; } catch (e) {} if (self.onload) self.onload(e); };
+      real.send(body);
+    };
+  }
+  window.XMLHttpRequest = PartsXHR;
+})();
+</script>
+<script>
       var DEFAULT_GAME_FILENAME = 'game.zip';
     </script>
     <style>

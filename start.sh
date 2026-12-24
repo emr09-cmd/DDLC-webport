@@ -1,2 +1,2 @@
 #!/bin/sh
-cd "$(dirname "$0")" && node server.js
+cd "$(dirname "$0")" && node serve.js

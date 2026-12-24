@@ -1,4 +1,0 @@
-# HTTPS in front of the Node server (automatic certificates). Replace the domain.
-game.example.com {
-    reverse_proxy 127.0.0.1:8042
-}
