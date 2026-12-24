@@ -17,6 +17,7 @@ function readPassword() {
 }
 const PASSWORD = readPassword();
 if (!PASSWORD) { console.error("No password set. Put one in password.txt or set DDLC_PASSWORD."); process.exit(1); }
+require("./join-data.js")(DATA);
 if (!fs.existsSync(path.join(DATA, "game.zip"))) { console.error("data/game.zip is missing (the converted DDLC game data)."); process.exit(1); }
 
 // Session secret persists across restarts so logins stay valid.
